@@ -1,9 +1,6 @@
-.idea
-*.iml
+/unifi-gateway
+/dist/
+/venv/
+__pycache__/
 *.pyc
-venv
-__pycache__
-conf/unifi-gateway.conf
-conf/unhandled_commands.json
-speedtest.json
 *.pid
