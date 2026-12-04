@@ -56,16 +56,18 @@ func TestAdoptInformAndReannounce(t *testing.T) {
 			return
 		}
 		var payload struct {
-			Default       bool   `json:"default"`
-			Adopted       bool   `json:"adopted"`
-			State         int    `json:"state"`
-			DefaultKey    bool   `json:"_default_key"`
-			AuthKey       string `json:"x_authkey"`
-			ConfigVersion string `json:"cfgversion"`
-			InformIP      string `json:"inform_ip"`
-			Ports         []port `json:"port_table"`
+			Default       bool              `json:"default"`
+			Adopted       bool              `json:"adopted"`
+			State         int               `json:"state"`
+			DefaultKey    bool              `json:"_default_key"`
+			AuthKey       string            `json:"x_authkey"`
+			ConfigVersion string            `json:"cfgversion"`
+			InformIP      string            `json:"inform_ip"`
+			Ports         []port            `json:"port_table"`
+			Interfaces    []interfaceReport `json:"if_table"`
 			Networks      []struct {
-				LeaseCount *int `json:"active_dhcp_lease_count"`
+				LeaseCount *int   `json:"active_dhcp_lease_count"`
+				Address    string `json:"address"`
 			} `json:"network_table"`
 		}
 		if err := json.Unmarshal(body, &payload); err != nil || payload.Default == isAdopted || payload.Adopted != isAdopted {
@@ -73,6 +75,19 @@ func TestAdoptInformAndReannounce(t *testing.T) {
 		}
 		if len(payload.Ports) != 2 || payload.Ports[1].Clients == nil || payload.InformIP != "127.0.0.1" {
 			t.Error("inform missing the LAN port client table or controller IP")
+		}
+		if len(payload.Interfaces) != 2 {
+			t.Errorf("got %d interface reports, want 2", len(payload.Interfaces))
+		}
+		for _, iface := range payload.Interfaces {
+			if iface.IP != "127.0.0.1" || iface.Netmask != "255.0.0.0" {
+				t.Errorf("interface %s: unexpected IP %q or netmask %q", iface.Name, iface.IP, iface.Netmask)
+			}
+		}
+		for _, network := range payload.Networks {
+			if network.Address != "127.0.0.1/8" {
+				t.Errorf("unexpected network address %q", network.Address)
+			}
 		}
 		if len(payload.Networks) != 2 || payload.Networks[1].LeaseCount == nil || *payload.Networks[1].LeaseCount != 0 {
 			t.Error("LAN network is missing the active DHCP lease count")

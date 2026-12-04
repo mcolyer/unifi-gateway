@@ -10,27 +10,28 @@ Router configuration stays under OPNsense control.
 
 ### Install on OPNsense or Linux
 
-Download the binary and `unifi-gateway-go-SHA256SUMS` from the
-[GitHub releases](https://github.com/mcolyer/unifi-gateway/releases). Choose
-`unifi-gateway-go-freebsd-amd64` on OPNsense or
-`unifi-gateway-go-linux-amd64` on Linux. Run the following from the download
-directory. Installing to `/usr/local/sbin` requires administrator privileges:
+Download the amd64 binary for your platform from
+[GitHub Releases](https://github.com/mcolyer/unifi-gateway/releases).
+From your download directory, run the matching command as root.
+
+**OPNsense**
 
 ```sh
-binary=unifi-gateway-go-freebsd-amd64
-expected=$(awk -v name="$binary" '$2 == name { print $1 }' unifi-gateway-go-SHA256SUMS)
-if command -v sha256 >/dev/null 2>&1; then
-  actual=$(sha256 -q "$binary")
-else
-  actual=$(sha256sum "$binary" | awk '{ print $1 }')
-fi
-test -n "$expected" && test "$actual" = "$expected" &&
-  install -m 0755 "$binary" /usr/local/sbin/unifi-gateway
+install -m 0755 unifi-gateway-go-freebsd-amd64 /usr/local/sbin/unifi-gateway
 ```
 
-On Linux, substitute the Linux binary filename. Linux supports interface and
-ARP reporting. OPNsense-specific lease, WAN monitor, and firewall-state
-collection requires OPNsense.
+**Linux**
+
+```sh
+install -m 0755 unifi-gateway-go-linux-amd64 /usr/local/sbin/unifi-gateway
+```
+
+To verify the download before installing, run `sha256sum` on the binary and
+compare the result with the matching line in `unifi-gateway-go-SHA256SUMS`
+from the same release. On OPNsense, `sha256 -q` also prints the digest.
+
+Linux supports interface and ARP reporting. Lease, WAN monitor, and
+firewall-state collection requires OPNsense.
 
 To build from source with Go 1.26 or newer, run
 `go build -o unifi-gateway ./cmd/unifi-gateway`.
