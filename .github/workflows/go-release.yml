@@ -96,5 +96,15 @@ jobs:
           if gh release view -- "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload --clobber -- "$RELEASE_TAG" dist/*
           else
-            gh release create --verify-tag --title "$RELEASE_TAG" --notes-file CHANGELOG.md -- "$RELEASE_TAG" dist/*
+            notes="$(mktemp)"
+            awk -v tag="$RELEASE_TAG" '
+              $0 == "## " tag { section = 1; print; next }
+              section && /^## / { exit }
+              section { print; if (NF) content = 1 }
+              END { if (!content) exit 1 }
+            ' CHANGELOG.md > "$notes" || {
+              echo "::error::No changelog notes found for $RELEASE_TAG"
+              exit 1
+            }
+            gh release create --verify-tag --title "$RELEASE_TAG" --notes-file "$notes" -- "$RELEASE_TAG" dist/*
           fi
