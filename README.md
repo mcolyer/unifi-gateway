@@ -104,6 +104,47 @@ adoption. On restart it reuses the saved key. To adopt against a different
 controller, use a separate state file. The Go binary is suitable for
 supervision by a local service manager and exits on SIGTERM.
 
+### Run as a service on OPNsense
+
+After confirming adoption in the foreground, stop that process with
+**Ctrl+C**. Run the following as root to install a local FreeBSD service.
+The script uses the installed binary and default configuration path above.
+
+```sh
+install -d -m 0755 /usr/local/etc/rc.d
+cat > /usr/local/etc/rc.d/unifi_gateway <<'EOF'
+#!/bin/sh
+
+# PROVIDE: unifi_gateway
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="unifi_gateway"
+rcvar="unifi_gateway_enable"
+load_rc_config "$name"
+: "${unifi_gateway_enable:=NO}"
+
+command="/usr/sbin/daemon"
+procname="/usr/local/sbin/unifi-gateway"
+pidfile="/var/run/unifi_gateway.pid"
+required_files="/usr/local/etc/unifi-gateway.json"
+command_args="-p ${pidfile} -S -T ${name} ${procname} -config ${required_files}"
+
+run_rc_command "$1"
+EOF
+chmod 0555 /usr/local/etc/rc.d/unifi_gateway
+sysrc unifi_gateway_enable=YES
+service unifi_gateway start
+service unifi_gateway status
+```
+
+The service starts at boot and sends its output to syslog with the
+`unifi_gateway` tag. Use `service unifi_gateway restart` after changing the
+configuration or replacing the binary. Use `service unifi_gateway stop` to
+stop it and `sysrc unifi_gateway_enable=NO` to disable startup at boot.
+
 ### Upgrade from the Python version
 
 Stop the old service before starting the Go daemon. Keep a copy of the old

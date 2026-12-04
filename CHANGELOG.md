@@ -1,5 +1,14 @@
 # Changelog
 
+## v0.3.1
+
+- Fix OPNsense adoption by sending the full factory-default UXG inform.
+- Report the latest stable UXG Pro firmware when available and include the
+  active DHCP lease count so UniFi can refresh its lease list.
+- Document configuration values, adoption state setup, and running the daemon
+  as an OPNsense service.
+- Add Go build, formatting, module, vet, race, and coverage checks to CI.
+
 ## v0.3.0
 
 - Replace the Python emulator with a Go daemon for OPNsense, with Linux support
