@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.3.2
+
+- Include LAN and WAN IP addresses and netmasks in gateway interface reports,
+  and CIDR addresses in network reports.
+- Simplify binary installation and provide a downloadable OPNsense service script.
+- Enable Go build caching and cancel superseded pull-request runs.
+- Publish GitHub release notes for the tagged version only.
+
 ## v0.3.1
 
 - Fix OPNsense adoption by sending the full factory-default UXG inform.
