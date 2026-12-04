@@ -10,27 +10,28 @@ Router configuration stays under OPNsense control.
 
 ### Install on OPNsense or Linux
 
-Download the binary and `unifi-gateway-go-SHA256SUMS` from the
-[GitHub releases](https://github.com/mcolyer/unifi-gateway/releases). Choose
-`unifi-gateway-go-freebsd-amd64` on OPNsense or
-`unifi-gateway-go-linux-amd64` on Linux. Run the following from the download
-directory. Installing to `/usr/local/sbin` requires administrator privileges:
+Download the amd64 binary for your platform from
+[GitHub Releases](https://github.com/mcolyer/unifi-gateway/releases).
+From your download directory, run the matching command as root.
+
+**OPNsense**
 
 ```sh
-binary=unifi-gateway-go-freebsd-amd64
-expected=$(awk -v name="$binary" '$2 == name { print $1 }' unifi-gateway-go-SHA256SUMS)
-if command -v sha256 >/dev/null 2>&1; then
-  actual=$(sha256 -q "$binary")
-else
-  actual=$(sha256sum "$binary" | awk '{ print $1 }')
-fi
-test -n "$expected" && test "$actual" = "$expected" &&
-  install -m 0755 "$binary" /usr/local/sbin/unifi-gateway
+install -m 0755 unifi-gateway-go-freebsd-amd64 /usr/local/sbin/unifi-gateway
 ```
 
-On Linux, substitute the Linux binary filename. Linux supports interface and
-ARP reporting. OPNsense-specific lease, WAN monitor, and firewall-state
-collection requires OPNsense.
+**Linux**
+
+```sh
+install -m 0755 unifi-gateway-go-linux-amd64 /usr/local/sbin/unifi-gateway
+```
+
+To verify the download before installing, run `sha256sum` on the binary and
+compare the result with the matching line in `unifi-gateway-go-SHA256SUMS`
+from the same release. On OPNsense, `sha256 -q` also prints the digest.
+
+Linux supports interface and ARP reporting. Lease, WAN monitor, and
+firewall-state collection requires OPNsense.
 
 To build from source with Go 1.26 or newer, run
 `go build -o unifi-gateway ./cmd/unifi-gateway`.
@@ -106,35 +107,16 @@ supervision by a local service manager and exits on SIGTERM.
 
 ### Run as a service on OPNsense
 
-After confirming adoption in the foreground, stop that process with
-**Ctrl+C**. Run the following as root to install a local FreeBSD service.
-The script uses the installed binary and default configuration path above.
+After confirming adoption in the foreground, stop that process with **Ctrl+C**.
+Open the [service script](scripts/unifi_gateway), download the raw file as
+`unifi_gateway`, and copy it to the router. The script uses the installed
+binary and default configuration path above.
+
+From the directory containing the downloaded file, run these commands as root:
 
 ```sh
 install -d -m 0755 /usr/local/etc/rc.d
-cat > /usr/local/etc/rc.d/unifi_gateway <<'EOF'
-#!/bin/sh
-
-# PROVIDE: unifi_gateway
-# REQUIRE: LOGIN
-# KEYWORD: shutdown
-
-. /etc/rc.subr
-
-name="unifi_gateway"
-rcvar="unifi_gateway_enable"
-load_rc_config "$name"
-: "${unifi_gateway_enable:=NO}"
-
-command="/usr/sbin/daemon"
-procname="/usr/local/sbin/unifi-gateway"
-pidfile="/var/run/unifi_gateway.pid"
-required_files="/usr/local/etc/unifi-gateway.json"
-command_args="-p ${pidfile} -S -T ${name} ${procname} -config ${required_files}"
-
-run_rc_command "$1"
-EOF
-chmod 0555 /usr/local/etc/rc.d/unifi_gateway
+install -m 0555 unifi_gateway /usr/local/etc/rc.d/unifi_gateway
 sysrc unifi_gateway_enable=YES
 service unifi_gateway start
 service unifi_gateway status

@@ -1,0 +1,20 @@
+#!/bin/sh
+
+# PROVIDE: unifi_gateway
+# REQUIRE: LOGIN
+# KEYWORD: shutdown
+
+. /etc/rc.subr
+
+name="unifi_gateway"
+rcvar="unifi_gateway_enable"
+load_rc_config "$name"
+: "${unifi_gateway_enable:=NO}"
+
+command="/usr/sbin/daemon"
+procname="/usr/local/sbin/unifi-gateway"
+pidfile="/var/run/unifi_gateway.pid"
+required_files="/usr/local/etc/unifi-gateway.json"
+command_args="-p ${pidfile} -S -T ${name} ${procname} -config ${required_files}"
+
+run_rc_command "$1"

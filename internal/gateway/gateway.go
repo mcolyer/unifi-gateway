@@ -136,6 +136,12 @@ func (g *Gateway) save(next state) error {
 	return nil
 }
 
+type interfaceReport struct {
+	port
+	IP      string `json:"ip,omitempty"`
+	Netmask string `json:"netmask,omitempty"`
+}
+
 func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 	lan, err := net.InterfaceByName(g.lan.Name)
 	if err != nil {
@@ -159,12 +165,13 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 	hosts, leases := clientsOnLAN(ctx, lan.Name, g.lan.HardwareAddr.String(), ip, subnet, g.config.DHCP)
 	g.updateTraffic(ctx, subnet, hosts)
 	ports := make([]port, 0, 2)
+	interfaces := make([]interfaceReport, 0, 2)
 	networks := make([]map[string]any, 0, 2)
 	assignments := make([]map[string]any, 0, 2)
 	for i, iface := range []*net.Interface{wan, lan} {
 		group := []string{"WAN", "LAN"}[i]
 		name := fmt.Sprintf("eth%d", i)
-		addr, netmask, _ := ipv4(iface)
+		addr, netmask, networkPrefix := ipv4(iface)
 		addresses, ipv6 := interfaceAddresses(iface)
 		rx, tx, rxPackets, txPackets := counters(ctx, iface.Name)
 		entry := port{Index: i + 1, Name: name, Interface: name, Group: group, Type: "wire",
@@ -174,11 +181,14 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 			entry.Clients = &hosts
 		}
 		ports = append(ports, entry)
+		interfaces = append(interfaces, interfaceReport{port: entry, IP: addr, Netmask: netmask})
 		network := map[string]any{"name": name, "ip": addr, "netmask": netmask,
 			"networkgroup": group, "ifname": name, "port_idx": i + 1, "is_uplink": i == 0, "addresses": addresses}
+		if networkPrefix != nil {
+			prefixBits, _ := networkPrefix.Mask.Size()
+			network["address"] = fmt.Sprintf("%s/%d", addr, prefixBits)
+		}
 		if i == 1 {
-			prefixBits, _ := subnet.Mask.Size()
-			network["address"] = ip + "/" + fmt.Sprint(prefixBits)
 			network["active_dhcp_lease_count"] = len(leases)
 		}
 		networks = append(networks, network)
@@ -193,7 +203,7 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 	p["netmask"], p["uplink"] = mask, "eth0"
 	p["time"], p["time_ms"] = time.Now().Unix(), time.Now().UnixMilli()
 	p["cfgversion"] = g.state.Version
-	p["port_table"], p["if_table"], p["network_table"] = ports, ports, networks
+	p["port_table"], p["if_table"], p["network_table"] = ports, interfaces, networks
 	p["num_port"] = len(ports)
 	p["config_port_table"], p["ethernet_overrides"] = assignments, assignments
 	p["ipv4_active_leases"] = leases
