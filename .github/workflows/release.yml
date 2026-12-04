@@ -265,6 +265,13 @@ jobs:
           generate_release_notes: true
           prerelease: ${{ contains(github.ref_name, '-') }}
 
+  # GitHub suppresses release events emitted by the default workflow token.
+  go-release:
+    needs: [release]
+    uses: ./.github/workflows/go-release.yml
+    with:
+      release-tag: ${{ github.ref_name }}
+
   # Packages are published centrally by amd989/packages, which serves
   # packages.alejandro.md. This repository builds, attaches the artifacts to
   # its own GitHub Release, and asks the publisher to pick that release up.

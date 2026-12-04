@@ -2,6 +2,61 @@
 
 A Python 3 daemon that emulates a Ubiquiti UniFi Gateway (UGW3) to a UniFi Controller. This allows non-Ubiquiti routers (OpenWRT, OPNSense, pfSense, or any Linux/FreeBSD router) to appear in the UniFi Controller UI and report network statistics.
 
+## Go daemon for OPNsense
+
+The Go daemon runs directly on the router, reports as a UniFi Gateway Pro
+(UXG Pro), and keeps its adoption key in a separate state file. It reads LAN
+clients, DHCP leases, interface counters and available WAN monitor status.
+Optional per-client traffic reporting reads local firewall state counters.
+Router configuration stays under OPNsense control.
+
+Download the FreeBSD amd64 binary and checksum file from the GitHub release.
+A Linux amd64 build is available for development and Linux interface and ARP
+reporting. To build from source with Go 1.26 or newer, run
+`go build ./cmd/unifi-gateway`.
+
+Create a JSON configuration at `/usr/local/etc/unifi-gateway.json`:
+
+```json
+{
+  "controller": "http://unifi.example.net:8080/inform",
+  "lan_interface": "igc1",
+  "wan_interface": "igc0",
+  "state_file": "/var/db/unifi-gateway/adoption.json",
+  "dhcp": "kea",
+  "firewall_traffic": false
+}
+```
+
+Use the router's actual interface names and create the state directory with
+write access for the daemon account. Set `dhcp` to `kea` or `dnsmasq` to
+read leases via OPNsense configd, or omit it to use ARP alone.
+`firewall_traffic` requires read access to `pfctl -vvs state`. Run one daemon
+per state file. Use a controller on a network you administer and a trusted
+HTTPS endpoint where your setup supports it.
+
+Run the FreeBSD binary in the foreground with
+`./unifi-gateway-go-freebsd-amd64 -config /usr/local/etc/unifi-gateway.json`,
+then adopt the gateway in UniFi Network. The daemon keeps polling during
+adoption. On restart it reuses the saved key. To adopt against a different
+controller, use a separate state file. The Go binary is suitable for
+supervision by a local service manager and exits on SIGTERM.
+
+The implementation draws on the OPNsense local collector and UXG work
+([80f413e](https://github.com/rtm516/os-unifi-gateway/commit/80f413e),
+[727a07a](https://github.com/rtm516/os-unifi-gateway/commit/727a07a)),
+DHCP and client reporting
+([9b8994a](https://github.com/rtm516/os-unifi-gateway/commit/9b8994a),
+[ec4e577](https://github.com/rtm516/os-unifi-gateway/commit/ec4e577)),
+WAN monitoring ([556367c](https://github.com/rtm516/os-unifi-gateway/commit/556367c)),
+re-adoption after repeated controller rejection
+([9f5027b](https://github.com/rtm516/os-unifi-gateway/commit/9f5027b)),
+firewall traffic counters
+([e308ac2](https://github.com/rtm516/os-unifi-gateway/commit/e308ac2)),
+and global IPv6 reporting from a second fork
+([0b6b623](https://github.com/laurensprimusz/unifi-gateway-upstream/commit/0b6b623)).
+Go development checks are `go vet ./...` and `go test -race ./...`.
+
 ## How It Works
 
 The daemon runs alongside your non-Ubiquiti router and periodically sends "inform" packets to your UniFi Controller — the same binary protocol that real UniFi devices use. The controller sees a UGW3 gateway and displays its stats (interfaces, traffic, connected clients, routes, etc.) in the dashboard.
