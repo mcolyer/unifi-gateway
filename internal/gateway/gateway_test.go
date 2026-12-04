@@ -56,14 +56,28 @@ func TestAdoptInformAndReannounce(t *testing.T) {
 			return
 		}
 		var payload struct {
-			Default bool   `json:"default"`
-			Ports   []port `json:"port_table"`
+			Default       bool   `json:"default"`
+			Adopted       bool   `json:"adopted"`
+			State         int    `json:"state"`
+			DefaultKey    bool   `json:"_default_key"`
+			AuthKey       string `json:"x_authkey"`
+			ConfigVersion string `json:"cfgversion"`
+			InformIP      string `json:"inform_ip"`
+			Ports         []port `json:"port_table"`
 		}
-		if err := json.Unmarshal(body, &payload); err != nil || payload.Default == isAdopted {
+		if err := json.Unmarshal(body, &payload); err != nil || payload.Default == isAdopted || payload.Adopted != isAdopted {
 			t.Errorf("invalid inform payload, error %v", err)
 		}
-		if isAdopted && (len(payload.Ports) != 2 || payload.Ports[1].Clients == nil) {
-			t.Error("adopted inform missing the LAN port client table")
+		if len(payload.Ports) != 2 || payload.Ports[1].Clients == nil || payload.InformIP != "127.0.0.1" {
+			t.Error("inform missing the LAN port client table or controller IP")
+		}
+		if isAdopted {
+			if payload.State != 2 || payload.DefaultKey || payload.AuthKey != "" {
+				t.Error("adopted inform has invalid state or factory-default fields")
+			}
+		} else if payload.State != 1 || !payload.DefaultKey ||
+			payload.AuthKey != inform.DiscoveryKey || payload.ConfigVersion != "?" {
+			t.Error("discovery inform is missing factory-default UXG fields")
 		}
 		switch step {
 		case 1, 7:
