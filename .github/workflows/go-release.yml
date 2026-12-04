@@ -5,6 +5,7 @@ on:
     paths:
       - '**/*.go'
       - go.mod
+      - go.sum
       - .github/workflows/go-release.yml
   release:
     types: [created]
@@ -26,12 +27,34 @@ jobs:
         with:
           go-version: '1.27.4'
           cache: false
-      - name: Check formatting and vet
+      - name: Check formatting, module files, and vet
         run: |
           unformatted="$(gofmt -l cmd internal)"
           test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
+          go mod tidy -diff
           go vet ./...
-      - run: go test -race ./...
+      - name: Build
+        run: go build ./...
+      - name: Test with race detection and coverage
+        run: go test -race -coverpkg=./... -coverprofile=coverage.out ./...
+      - name: Summarize coverage
+        run: |
+          go tool cover -func=coverage.out | tee coverage.txt
+          {
+            echo '### Go statement coverage'
+            echo
+            echo '\`\`\`text'
+            cat coverage.txt
+            echo '\`\`\`'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: go-coverage
+          path: |
+            coverage.out
+            coverage.txt
+          if-no-files-found: error
 
   release:
     if: github.event_name == 'release' || github.ref_type == 'tag'
