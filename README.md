@@ -107,35 +107,16 @@ supervision by a local service manager and exits on SIGTERM.
 
 ### Run as a service on OPNsense
 
-After confirming adoption in the foreground, stop that process with
-**Ctrl+C**. Run the following as root to install a local FreeBSD service.
-The script uses the installed binary and default configuration path above.
+After confirming adoption in the foreground, stop that process with **Ctrl+C**.
+Open the [service script](scripts/unifi_gateway), download the raw file as
+`unifi_gateway`, and copy it to the router. The script uses the installed
+binary and default configuration path above.
+
+From the directory containing the downloaded file, run these commands as root:
 
 ```sh
 install -d -m 0755 /usr/local/etc/rc.d
-cat > /usr/local/etc/rc.d/unifi_gateway <<'EOF'
-#!/bin/sh
-
-# PROVIDE: unifi_gateway
-# REQUIRE: LOGIN
-# KEYWORD: shutdown
-
-. /etc/rc.subr
-
-name="unifi_gateway"
-rcvar="unifi_gateway_enable"
-load_rc_config "$name"
-: "${unifi_gateway_enable:=NO}"
-
-command="/usr/sbin/daemon"
-procname="/usr/local/sbin/unifi-gateway"
-pidfile="/var/run/unifi_gateway.pid"
-required_files="/usr/local/etc/unifi-gateway.json"
-command_args="-p ${pidfile} -S -T ${name} ${procname} -config ${required_files}"
-
-run_rc_command "$1"
-EOF
-chmod 0555 /usr/local/etc/rc.d/unifi_gateway
+install -m 0555 unifi_gateway /usr/local/etc/rc.d/unifi_gateway
 sysrc unifi_gateway_enable=YES
 service unifi_gateway start
 service unifi_gateway status
