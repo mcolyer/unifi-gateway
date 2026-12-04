@@ -64,12 +64,18 @@ func TestAdoptInformAndReannounce(t *testing.T) {
 			ConfigVersion string `json:"cfgversion"`
 			InformIP      string `json:"inform_ip"`
 			Ports         []port `json:"port_table"`
+			Networks      []struct {
+				LeaseCount *int `json:"active_dhcp_lease_count"`
+			} `json:"network_table"`
 		}
 		if err := json.Unmarshal(body, &payload); err != nil || payload.Default == isAdopted || payload.Adopted != isAdopted {
 			t.Errorf("invalid inform payload, error %v", err)
 		}
 		if len(payload.Ports) != 2 || payload.Ports[1].Clients == nil || payload.InformIP != "127.0.0.1" {
 			t.Error("inform missing the LAN port client table or controller IP")
+		}
+		if len(payload.Networks) != 2 || payload.Networks[1].LeaseCount == nil || *payload.Networks[1].LeaseCount != 0 {
+			t.Error("LAN network is missing the active DHCP lease count")
 		}
 		if isAdopted {
 			if payload.State != 2 || payload.DefaultKey || payload.AuthKey != "" {

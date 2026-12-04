@@ -26,7 +26,14 @@ source trees reviewed for v0.3.0.
 Open items include remote OPNsense REST collection
 ([ebefa56](https://github.com/laurensprimusz/unifi-gateway-upstream/commit/ebefa56)),
 native OPNsense plugin packaging, controller-driven ping and speed tests,
-dynamic firmware lookup, and the fork's fuller hostname and PPPoE handling.
+and the fork's fuller hostname and PPPoE handling.
+
+## Follow-up changes
+
+| Upstream change | Go coverage |
+| --- | --- |
+| [138622e](https://github.com/rtm516/os-unifi-gateway/commit/138622e) | Latest stable UXG Pro firmware lookup with a manual override |
+| [0b6b623](https://github.com/laurensprimusz/unifi-gateway-upstream/commit/0b6b623) | LAN network metadata includes the active DHCP lease count used for lease refreshes |
 
 ## Review new changes
 

@@ -59,7 +59,7 @@ Create a JSON configuration at `/usr/local/etc/unifi-gateway.json`:
 | `wan_interface` | String | Required | Name of an existing local WAN interface, such as `igc0` or `pppoe0`. Use a different interface from the LAN. |
 | `state_file` | String | Required | Path to the file where the daemon saves adoption state. Relative paths resolve from the configuration file's directory. Create the parent directory with write access for the daemon account and run one daemon per state file. |
 | `hostname` | String | Local system hostname | Hostname to report to UniFi Network. Omit it or use `""` to use the default. |
-| `firmware` | String | `5.1.26.33914` | Firmware version to report for the emulated UXG Pro. Omit it or use `""` to use the default. |
+| `firmware` | String | `"latest"` | Omit the field, use `""`, or use `"latest"` to look up the latest stable UXG Pro firmware at startup and daily. Set a specific version to report it without a lookup. |
 | `dhcp` | String | `""` | Use `"kea"` or `"dnsmasq"` for read-only IPv4 lease reporting through OPNsense configd. Omit the field or use `""` for ARP-only client discovery. Linux uses ARP. |
 | `firewall_traffic` | Boolean | `false` | Set to `true` on OPNsense to report per-client byte and packet counts from PF connection states. The daemon account must be able to run `/sbin/pfctl -vvs state`. |
 
@@ -67,6 +67,17 @@ With `firewall_traffic` enabled, the daemon uses its first PF state sample
 as a baseline. Subsequent samples report increases in bytes and packets
 sent and received by discovered IPv4 LAN clients. The command reads the
 state table without changing firewall rules. Linux ignores this option.
+
+Firmware lookup requires HTTPS access to `fw-update.ubnt.com`. If it fails,
+the daemon keeps its last successful value for that process, or reports
+`5.1.26.33914` if no lookup has succeeded. This setting only changes the
+reported version.
+
+Both dynamic leases and active leases assigned to reserved addresses are
+reported when the configured DHCP backend returns them and they belong to
+the configured LAN's IPv4 subnet. For dnsmasq, compare the leases listed by
+`/usr/local/sbin/configctl dnsmasq list leases` on the router with the LAN
+configured in the daemon.
 
 Use `-config /path/to/config.json` to load a different configuration file.
 Unknown JSON fields cause a startup error.

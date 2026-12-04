@@ -39,16 +39,18 @@ type state struct {
 }
 
 type Gateway struct {
-	config          Config
-	lan, wan        *net.Interface
-	state           state
-	started         time.Time
-	wanChanged      time.Time
-	wanDown         bool
-	rejections      int
-	http            *http.Client
-	firewallStates  map[string]firewallState
-	firewallTraffic map[string]traffic
+	autoFirmware      bool
+	nextFirmwareCheck time.Time
+	config            Config
+	lan, wan          *net.Interface
+	state             state
+	started           time.Time
+	wanChanged        time.Time
+	wanDown           bool
+	rejections        int
+	http              *http.Client
+	firewallStates    map[string]firewallState
+	firewallTraffic   map[string]traffic
 }
 
 func New(config Config) (*Gateway, error) {
@@ -66,8 +68,10 @@ func New(config Config) (*Gateway, error) {
 	if config.DHCP != "" && config.DHCP != "kea" && config.DHCP != "dnsmasq" {
 		return nil, errors.New("dhcp must be kea, dnsmasq, or empty")
 	}
-	if config.Firmware == "" {
-		config.Firmware = "5.1.26.33914"
+	config.Firmware = strings.TrimSpace(config.Firmware)
+	autoFirmware := config.Firmware == "" || strings.EqualFold(config.Firmware, "latest")
+	if autoFirmware {
+		config.Firmware = fallbackFirmware
 	}
 	if config.Hostname == "" {
 		config.Hostname, err = os.Hostname()
@@ -86,7 +90,7 @@ func New(config Config) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("WAN interface: %w", err)
 	}
-	g := &Gateway{config: config, lan: lan, wan: wan, started: time.Now(), http: &http.Client{
+	g := &Gateway{config: config, autoFirmware: autoFirmware, lan: lan, wan: wan, started: time.Now(), http: &http.Client{
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -170,8 +174,14 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 			entry.Clients = &hosts
 		}
 		ports = append(ports, entry)
-		networks = append(networks, map[string]any{"name": name, "ip": addr, "netmask": netmask,
-			"networkgroup": group, "ifname": name, "port_idx": i + 1, "is_uplink": i == 0, "addresses": addresses})
+		network := map[string]any{"name": name, "ip": addr, "netmask": netmask,
+			"networkgroup": group, "ifname": name, "port_idx": i + 1, "is_uplink": i == 0, "addresses": addresses}
+		if i == 1 {
+			prefixBits, _ := subnet.Mask.Size()
+			network["address"] = ip + "/" + fmt.Sprint(prefixBits)
+			network["active_dhcp_lease_count"] = len(leases)
+		}
+		networks = append(networks, network)
 		assignments = append(assignments, map[string]any{"ifname": name, "port_idx": i + 1,
 			"networkgroup": group, "role": strings.ToLower(group), "enable": true})
 	}
@@ -381,6 +391,7 @@ func (g *Gateway) exchange(ctx context.Context) (time.Duration, error) {
 
 func (g *Gateway) Run(ctx context.Context) {
 	for ctx.Err() == nil {
+		g.refreshFirmware(ctx)
 		delay, err := g.exchange(ctx)
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("inform failed", "error", err)
