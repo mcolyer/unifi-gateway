@@ -39,16 +39,18 @@ type state struct {
 }
 
 type Gateway struct {
-	config          Config
-	lan, wan        *net.Interface
-	state           state
-	started         time.Time
-	wanChanged      time.Time
-	wanDown         bool
-	rejections      int
-	http            *http.Client
-	firewallStates  map[string]firewallState
-	firewallTraffic map[string]traffic
+	autoFirmware      bool
+	nextFirmwareCheck time.Time
+	config            Config
+	lan, wan          *net.Interface
+	state             state
+	started           time.Time
+	wanChanged        time.Time
+	wanDown           bool
+	rejections        int
+	http              *http.Client
+	firewallStates    map[string]firewallState
+	firewallTraffic   map[string]traffic
 }
 
 func New(config Config) (*Gateway, error) {
@@ -66,8 +68,10 @@ func New(config Config) (*Gateway, error) {
 	if config.DHCP != "" && config.DHCP != "kea" && config.DHCP != "dnsmasq" {
 		return nil, errors.New("dhcp must be kea, dnsmasq, or empty")
 	}
-	if config.Firmware == "" {
-		config.Firmware = "5.1.26.33914"
+	config.Firmware = strings.TrimSpace(config.Firmware)
+	autoFirmware := config.Firmware == "" || strings.EqualFold(config.Firmware, "latest")
+	if autoFirmware {
+		config.Firmware = fallbackFirmware
 	}
 	if config.Hostname == "" {
 		config.Hostname, err = os.Hostname()
@@ -86,7 +90,7 @@ func New(config Config) (*Gateway, error) {
 	if err != nil {
 		return nil, fmt.Errorf("WAN interface: %w", err)
 	}
-	g := &Gateway{config: config, lan: lan, wan: wan, started: time.Now(), http: &http.Client{
+	g := &Gateway{config: config, autoFirmware: autoFirmware, lan: lan, wan: wan, started: time.Now(), http: &http.Client{
 		Timeout:       20 * time.Second,
 		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse },
 	}}
@@ -148,9 +152,6 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 		"model": "UXGPRO", "model_display": "UniFi Gateway Pro", "version": g.config.Firmware,
 		"inform_url": g.config.Controller, "uptime": uptime, "state": 0, "default": !adopted,
 	}
-	if !adopted {
-		return p, nil
-	}
 	wan, err := net.InterfaceByName(g.wan.Name)
 	if err != nil {
 		return nil, err
@@ -173,12 +174,21 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 			entry.Clients = &hosts
 		}
 		ports = append(ports, entry)
-		networks = append(networks, map[string]any{"name": name, "ip": addr, "netmask": netmask,
-			"networkgroup": group, "ifname": name, "port_idx": i + 1, "is_uplink": i == 0, "addresses": addresses})
+		network := map[string]any{"name": name, "ip": addr, "netmask": netmask,
+			"networkgroup": group, "ifname": name, "port_idx": i + 1, "is_uplink": i == 0, "addresses": addresses}
+		if i == 1 {
+			prefixBits, _ := subnet.Mask.Size()
+			network["address"] = ip + "/" + fmt.Sprint(prefixBits)
+			network["active_dhcp_lease_count"] = len(leases)
+		}
+		networks = append(networks, network)
 		assignments = append(assignments, map[string]any{"ifname": name, "port_idx": i + 1,
 			"networkgroup": group, "role": strings.ToLower(group), "enable": true})
 	}
-	p["state"], p["adopted"], p["type"] = 2, true, "uxg"
+	p["state"], p["adopted"], p["type"] = 2, adopted, "uxg"
+	p["inform_ip"] = g.informIP(ctx)
+	p["connect_request_ip"] = ip
+	p["connect_request_port"] = "36424"
 	p["serial"] = strings.ToUpper(strings.ReplaceAll(g.lan.HardwareAddr.String(), ":", ""))
 	p["netmask"], p["uplink"] = mask, "eth0"
 	p["time"], p["time_ms"] = time.Now().Unix(), time.Now().UnixMilli()
@@ -201,7 +211,36 @@ func (g *Gateway) payload(ctx context.Context) (map[string]any, error) {
 	if monitor, found := wanStatus(ctx, wan.Name, upstream); found {
 		p["uptime_stats"] = map[string]any{"WAN": g.wanReport(monitor)}
 	}
+	if !adopted {
+		// Match the factory-default UXG payload from the OPNsense fork.
+		p["state"] = 1
+		p["cfgversion"] = "?"
+		p["_default_key"] = true
+		p["x_authkey"] = inform.DiscoveryKey
+	}
 	return p, nil
+}
+
+func (g *Gateway) informIP(ctx context.Context) string {
+	controller, _ := url.Parse(g.config.Controller) // validated by New
+	host := controller.Hostname()
+	if net.ParseIP(host) != nil {
+		return host
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	addresses, err := net.DefaultResolver.LookupIP(ctx, "ip", host)
+	if err == nil {
+		for _, ip := range addresses {
+			if ip.To4() != nil {
+				return ip.String()
+			}
+		}
+		if len(addresses) > 0 {
+			return addresses[0].String()
+		}
+	}
+	return host
 }
 
 func (g *Gateway) wanReport(status monitorStatus) map[string]any {
@@ -281,7 +320,10 @@ func (g *Gateway) exchange(ctx context.Context) (time.Duration, error) {
 	}
 	g.rejections = 0
 	if res.StatusCode != http.StatusOK {
-		return defaultInterval, fmt.Errorf("controller returned HTTP %d", res.StatusCode)
+		if g.state.Key == "" {
+			return defaultInterval, fmt.Errorf("controller returned HTTP %d during discovery or adoption", res.StatusCode)
+		}
+		return defaultInterval, fmt.Errorf("controller returned HTTP %d for adopted inform", res.StatusCode)
 	}
 	const limit = inform.MaxPayload + 64*1024
 	body, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
@@ -349,6 +391,7 @@ func (g *Gateway) exchange(ctx context.Context) (time.Duration, error) {
 
 func (g *Gateway) Run(ctx context.Context) {
 	for ctx.Err() == nil {
+		g.refreshFirmware(ctx)
 		delay, err := g.exchange(ctx)
 		if err != nil && ctx.Err() == nil {
 			slog.Warn("inform failed", "error", err)
