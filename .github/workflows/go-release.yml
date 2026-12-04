@@ -1,0 +1,71 @@
+name: Go Gateway
+
+on:
+  pull_request:
+    paths:
+      - '**/*.go'
+      - go.mod
+      - .github/workflows/go-release.yml
+  release:
+    types: [created]
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Check formatting and vet
+        run: |
+          unformatted="$(gofmt -l cmd internal)"
+          test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
+          go vet ./...
+      - run: go test -race ./...
+
+  release:
+    if: github.event_name == 'release' || github.ref_type == 'tag'
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: go-release-${{ github.event.release.tag_name || github.ref_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Build static release assets
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          mkdir dist
+          for os in freebsd linux; do
+            GOOS="$os" GOARCH=amd64 go build -trimpath -o "dist/unifi-gateway-go-$os-amd64" ./cmd/unifi-gateway
+          done
+          cd dist
+          sha256sum unifi-gateway-go-* > unifi-gateway-go-SHA256SUMS
+      - name: Upload release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || github.ref_name }}
+        run: |
+          if gh release view -- "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload --clobber -- "$RELEASE_TAG" dist/*
+          else
+            gh release create --verify-tag --title "$RELEASE_TAG" --notes-file CHANGELOG.md -- "$RELEASE_TAG" dist/*
+          fi
